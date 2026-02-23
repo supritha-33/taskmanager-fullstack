@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Tasks — Task Manager</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app-layout">
+
+    <nav class="navbar">
+        <div class="nav-brand">
+            <span>✅</span> Task Manager
+        </div>
+        <div class="nav-user">
+            <div class="user-badge">
+                <span>👤</span>
+                <span id="navUserName">User</span>
+            </div>
+            <button class="btn-logout" onclick="logout()">🚪 Logout</button>
+        </div>
+    </nav>
+
+    <main class="main-content">
+
+        <div class="stats-grid">
+            <div class="stat-card stat-total">
+                <div class="stat-icon">📋</div>
+                <div class="stat-info">
+                    <h3 id="statTotal">0</h3>
+                    <p>Total Tasks</p>
+                </div>
+            </div>
+            <div class="stat-card stat-todo">
+                <div class="stat-icon">📌</div>
+                <div class="stat-info">
+                    <h3 id="statTodo">0</h3>
+                    <p>To Do</p>
+                </div>
+            </div>
+            <div class="stat-card stat-progress">
+                <div class="stat-icon">⚡</div>
+                <div class="stat-info">
+                    <h3 id="statProgress">0</h3>
+                    <p>In Progress</p>
+                </div>
+            </div>
+            <div class="stat-card stat-done">
+                <div class="stat-icon">✅</div>
+                <div class="stat-info">
+                    <h3 id="statDone">0</h3>
+                    <p>Done</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="content-grid">
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>➕ New Task</h2>
+                </div>
+                <div class="panel-body">
+                    <div class="alert alert-error" id="taskError"></div>
+                    <form id="createTaskForm">
+                        <div class="form-group">
+                            <label>Title *</label>
+                            <input type="text" id="taskTitle" required>
+                        </div>
+                        <div class="form-group">
+                            <label>Description</label>
+                            <textarea id="taskDesc"></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label>Status</label>
+                            <select id="taskStatus">
+                                <option value="TODO">📌 To Do</option>
+                                <option value="IN_PROGRESS">⚡ In Progress</option>
+                                <option value="DONE">✅ Done</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label>Due Date</label>
+                            <input type="date" id="taskDueDate">
+                        </div>
+                        <button type="submit" class="btn btn-primary" id="createBtn">
+                            ➕ Add Task
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="panel">
+                <div class="panel-header">
+                    <h2>📋 All Tasks</h2>
+                    <button class="btn btn-outline btn-sm" onclick="loadTasks()">🔄 Refresh</button>
+                </div>
+
+                <div class="table-wrapper">
+                    <table id="tasksTable">
+                        <thead>
+                        <tr>
+                            <th>Task</th>
+                            <th>Status</th>
+                            <th>Due Date</th>
+                            <th>Actions</th>
+                        </tr>
+                        </thead>
+                        <tbody id="tasksBody">
+                        <tr>
+                            <td colspan="4">No tasks yet</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </main>
+</div>
+
+<script>
+    const API = 'http://localhost:8080';
+    let allTasks = [];
+
+    const token = localStorage.getItem('jwt_token');
+    if (!token) window.location.href = 'login.html';
+
+    document.getElementById('navUserName').textContent =
+        localStorage.getItem('user_name') || 'User';
+
+    function authHeaders() {
+        return {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${token}`
+        };
+    }
+
+    function logout() {
+        localStorage.clear();
+        window.location.href = 'login.html';
+    }
+
+    /* SAFE JSON */
+    async function safeJson(res) {
+        const text = await res.text();
+        return text ? JSON.parse(text) : null;
+    }
+
+    function updateStats(tasks) {
+        document.getElementById('statTotal').textContent = tasks.length;
+        document.getElementById('statTodo').textContent =
+            tasks.filter(t => t.status === 'TODO').length;
+        document.getElementById('statProgress').textContent =
+            tasks.filter(t => t.status === 'IN_PROGRESS').length;
+        document.getElementById('statDone').textContent =
+            tasks.filter(t => t.status === 'DONE').length;
+    }
+
+    /* LOAD TASKS */
+    async function loadTasks() {
+        const res = await fetch(`${API}/tasks`, { headers: authHeaders() });
+        if (res.status === 401) return logout();
+
+        allTasks = await res.json();
+        updateStats(allTasks);
+        renderTasks(allTasks);
+    }
+
+    function renderTasks(tasks) {
+        const tbody = document.getElementById('tasksBody');
+
+        if (!tasks.length) {
+            tbody.innerHTML = `<tr><td colspan="4">No tasks</td></tr>`;
+            return;
+        }
+
+        tbody.innerHTML = tasks.map(t => `
+            <tr>
+                <td>
+                    <strong>${t.title}</strong><br>
+                    <small>${t.description || ''}</small>
+                </td>
+                <td>${t.status}</td>
+                <td>${t.dueDate || ''}</td>
+                <td>
+                    <button class="btn btn-sm btn-delete" onclick="deleteTask(${t.id})">🗑️</button>
+                </td>
+            </tr>
+        `).join('');
+    }
+
+    /* CREATE */
+    document.getElementById('createTaskForm').addEventListener('submit', async e => {
+        e.preventDefault();
+
+        const payload = {
+            title: document.getElementById('taskTitle').value.trim(),
+            description: document.getElementById('taskDesc').value.trim(),
+            status: document.getElementById('taskStatus').value,
+            dueDate: document.getElementById('taskDueDate').value
+                ? new Date(document.getElementById('taskDueDate').value)
+                    .toISOString()
+                    .split("T")[0]
+                : null
+        };
+
+        try {
+            const res = await fetch(`${API}/tasks`, {
+                method: 'POST',
+                headers: authHeaders(),
+                body: JSON.stringify(payload)
+            });
+
+            const data = await safeJson(res);
+            if (!res.ok) throw new Error(data?.message || 'Create failed');
+
+            e.target.reset();
+            loadTasks();
+        } catch (err) {
+            document.getElementById('taskError').textContent = err.message;
+        }
+    });
+
+    /* DELETE */
+    async function deleteTask(id) {
+        if (!confirm('Delete task?')) return;
+
+        const res = await fetch(`${API}/tasks/${id}`, {
+            method: 'DELETE',
+            headers: authHeaders()
+        });
+
+        if (!res.ok) alert('Delete failed');
+        loadTasks();
+    }
+
+    loadTasks();
+</script>
+</body>
+</html>
